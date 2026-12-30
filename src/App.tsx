@@ -17,10 +17,13 @@ import {
   type Difficulty,
   type Side,
 } from '@/game/engine';
-import { fetchStats, saveResult, type StatsRow } from '@/lib/supabase';
+import BoxBot, { BotPreview, botPath, botTabs, type BotTab } from '@/components/BoxBot';
+import { useRounds } from '@/lib/useRounds';
+import { today, dailyAnswer } from '@/game/daily';
+import { makeRound, type Round } from '@/game/review';
 import { useTheme } from '@/lib/theme';
 import { sfx, setMuted } from '@/lib/sound';
-import { NORMALIZED_ANSWERS, THREE_LETTER_SET } from '@/game/words';
+import { THREE_LETTER_SET } from '@/game/words';
 import { cn } from '@/lib/utils';
 
 const GUIDE_KEY = 'boxedin-guide-rounds';
@@ -36,25 +39,40 @@ function previousGuideRounds() {
 }
 type Overlay = null | 'help' | 'difficulty';
 
-function today(): string {
-  return new Date().toISOString().slice(0, 10);
-}
-
-// Shuffle once so the daily rotation visits every answer before repeating.
-const dailyWords = [...NORMALIZED_ANSWERS];
-let dailySeed = 20835;
-for (let i = dailyWords.length - 1; i > 0; i--) {
-  dailySeed = (Math.imul(dailySeed, 1664525) + 1013904223) >>> 0;
-  const j = dailySeed % (i + 1);
-  [dailyWords[i], dailyWords[j]] = [dailyWords[j], dailyWords[i]];
-}
-
-function dailyAnswer(date: string) {
-  return dailyWords[Math.floor(Date.parse(date) / 86_400_000) % dailyWords.length];
+function readBotTab(): BotTab | null {
+  const [, root, tab] = window.location.pathname.split('/');
+  if (root !== 'boxbot') return null;
+  return tab && Object.prototype.hasOwnProperty.call(botTabs, tab) ? tab as BotTab : 'overview';
 }
 
 export default function App() {
   const [page, setPage] = useState<'home' | 'practice' | 'daily'>('home');
+  const account = useRounds();
+  const { record } = account;
+  const [botTab, setBotTab] = useState(readBotTab);
+  const [latest, setLatest] = useState<Round | null>(null);
+  const [selected, setSelected] = useState<string | null>(null);
+  const [practiceId, setPracticeId] = useState(() => crypto.randomUUID());
+  const [dailyId, setDailyId] = useState(() => crypto.randomUUID());
+
+  useEffect(() => {
+    const onPop = () => setBotTab(readBotTab());
+    window.addEventListener('popstate', onPop);
+    return () => window.removeEventListener('popstate', onPop);
+  }, []);
+
+  function openBot(tab: BotTab) {
+    const path = botPath(tab);
+    if (window.location.pathname !== path) window.history.pushState(null, '', path);
+    setBotTab(tab);
+    window.scrollTo(0, 0);
+  }
+
+  function closeBot() {
+    if (botTab) window.history.pushState(null, '', '/');
+    setBotTab(null);
+  }
+
   const [dailyDate, setDailyDate] = useState(today);
   const [practice, dispatchPractice] = useReducer(reducer, 'medium' as Difficulty, initGame);
   const [daily, dispatchDaily] = useReducer(reducer, dailyDate, date => initGame('medium', dailyAnswer(date)));
@@ -65,15 +83,16 @@ export default function App() {
   const [quitOpen, setQuitOpen] = useState(false);
 
   function openDaily() {
+    closeBot();
     const date = today();
     if (date !== dailyDate) {
       setDailyDate(date);
+      setDailyId(crypto.randomUUID());
       dispatchDaily({ type: 'NEW_GAME', difficulty: 'medium', dailyAnswer: dailyAnswer(date) });
     }
     setRejectedGuess('');
     setPage('daily');
   }
-  const [stats, setStats] = useState<StatsRow | null>(null);
   const [overlay, setOverlay] = useState<Overlay>(null);
   const [tutorialOpen, setTutorialOpen] = useState(false);
   const [guideRound, setGuideRound] = useState(() => previousGuideRounds() + 1);
@@ -94,45 +113,23 @@ export default function App() {
 
   useEffect(() => setMuted(!soundOn), [soundOn]);
 
-  const refreshStats = useCallback(() => {
-    fetchStats().then(setStats);
-  }, []);
+  useEffect(() => {
+    const round = makeRound(isDaily ? dailyId : practiceId, state, isDaily ? dailyDate : null);
+    if (!round) return;
+    setLatest(round);
+    record(round);
+  }, [dailyDate, dailyId, isDaily, practiceId, record, state]);
 
   useEffect(() => {
-    refreshStats();
-  }, [refreshStats]);
-
-  // Header stat chip: wins / played / streak, only when data exists.
-  const statChip =
-    stats && stats.games_played > 0 ? (
-      <span className="text-[10px] font-bold uppercase tracking-widest" style={{ color: 'var(--text-faint)' }}>
-        {stats.wins}W · {stats.games_played}P
-      </span>
-    ) : null;
-
-  const [savedPhase, setSavedPhase] = useState<string>('playing');
-  useEffect(() => {
-    if (practice.phase !== 'playing' && savedPhase === 'playing') {
-      setSavedPhase(practice.phase);
-      if (practice.phase === 'won') sfx.win();
-      else sfx.lose();
-      if (practice.phase === 'quit') return;
-      saveResult({
-        puzzle_date: today(),
-        mode: practice.difficulty,
-        outcome: practice.phase,
-        turns_used: practice.maxTurns - practice.turnsLeft,
-        score: practice.phase === 'won' ? practice.echoPulses : 0,
-        answer: practice.answer,
-      }).then(refreshStats);
-    }
-  }, [practice.phase, practice.difficulty, practice.answer, practice.echoPulses, practice.maxTurns, practice.turnsLeft, savedPhase, refreshStats]);
+    if (state.phase === 'won') sfx.win();
+    else if (state.phase !== 'playing') sfx.lose();
+  }, [state.phase]);
 
   const newGame = (d: Difficulty = difficulty) => {
     setGuideRound(round => Math.min(round + 1, GUIDE_ROUNDS + 1));
     setGuideDismissed(false);
     setRejectedGuess('');
-    setSavedPhase('playing');
+    setPracticeId(crypto.randomUUID());
     dispatchPractice({ type: 'NEW_GAME', difficulty: d });
     setOverlay(null);
   };
@@ -151,7 +148,7 @@ export default function App() {
   // Physical keyboard.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (page === 'home' || quitOpen || state.finalSolveOpen || state.phase !== 'playing' || tutorialOpen || overlay) return;
+      if (botTab || page === 'home' || quitOpen || state.finalSolveOpen || state.phase !== 'playing' || tutorialOpen || overlay) return;
       if (e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey) return;
       if (e.key === 'Enter') {
         if (!(e.target instanceof HTMLButtonElement)) submitGuess();
@@ -164,7 +161,7 @@ export default function App() {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [page, quitOpen, dispatch, state.finalSolveOpen, state.phase, tutorialOpen, overlay, submitGuess]);
+  }, [botTab, page, quitOpen, dispatch, state.finalSolveOpen, state.phase, tutorialOpen, overlay, submitGuess]);
 
   const lastGuess = state.guesses[0];
   useEffect(() => {
@@ -215,7 +212,7 @@ export default function App() {
             <button type="button" className={iconBtn} style={iconBtnStyle} onClick={() => setSoundOn(!soundOn)} aria-label="Toggle sound">
               {soundOn ? <Volume2 size={18} /> : <VolumeX size={18} />}
             </button>
-            {page !== 'home' && <>
+            {!botTab && page !== 'home' && <>
               {!isDaily && <button type="button" className={iconBtn} style={iconBtnStyle} onClick={() => setOverlay('difficulty')} aria-label="Difficulty">
                 <Layers size={18} />
               </button>}
@@ -230,12 +227,15 @@ export default function App() {
         </header>
 
         <nav aria-label="Main navigation" className="game-nav">
-          <button aria-current={page === 'home' ? 'page' : undefined} onClick={() => { setRejectedGuess(''); setPage('home'); }}>Home</button>
+          <button aria-current={!botTab && page === 'home' ? 'page' : undefined} onClick={() => { closeBot(); setRejectedGuess(''); setPage('home'); }}>Home</button>
           <button aria-haspopup="dialog" onClick={() => setTutorialOpen(true)}>Tutorial</button>
-          <button aria-current={isDaily ? 'page' : undefined} onClick={openDaily}>Daily Puzzle</button>
+          <button aria-current={!botTab && isDaily ? 'page' : undefined} onClick={openDaily}>Daily Puzzle</button>
+          <button aria-current={botTab ? 'page' : undefined} onClick={() => openBot('overview')}>BoxBot</button>
+          <button onClick={() => openBot('account')}>{account.session ? 'Account' : 'Sign in'}</button>
         </nav>
 
-        {page === 'home' ? (
+        {botTab ? <BoxBot tab={botTab} navigate={openBot} account={account} latest={latest} selected={selected} select={setSelected} />
+          : page === 'home' ? (
           <main className="home-puzzles">
             <section className="daily-feature">
               <CalendarDays size={25} aria-hidden="true" />
@@ -256,6 +256,7 @@ export default function App() {
                 <button onClick={() => setTutorialOpen(true)}>Open tutorial</button>
               </section>
             </div>
+            <BotPreview rounds={account.rounds} open={() => openBot('overview')} />
           </main>
         ) : <>
           <div className="mb-3 flex items-center justify-between gap-3">
@@ -272,7 +273,6 @@ export default function App() {
             >
               {cfg.label}
             </span>
-            {statChip}
             <div className="flex items-center gap-1" title="Light energy">
               <Lightbulb size={13} style={{ color: 'var(--amber)' }} />
               <div className="h-1.5 w-14 overflow-hidden rounded-full" style={{ background: 'var(--surface-strong)' }}>
@@ -426,8 +426,11 @@ export default function App() {
         />
       )}
 
-      {page !== 'home' && state.phase !== 'playing' && (
-        <ResultOverlay state={state} isDaily={isDaily} onHome={() => { if (!isDaily) newGame(); setPage('home'); }} onNewGame={() => newGame()} />
+      {!botTab && page !== 'home' && state.phase !== 'playing' && (
+        <ResultOverlay state={state} isDaily={isDaily} onReview={() => {
+          setSelected(isDaily ? dailyId : practiceId);
+          openBot('round');
+        }} onHome={() => { if (!isDaily) newGame(); setPage('home'); }} onNewGame={() => newGame()} />
       )}
 
       {tutorialOpen && <Tutorial open onClose={() => setTutorialOpen(false)} />}
