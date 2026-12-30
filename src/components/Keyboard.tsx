@@ -72,7 +72,7 @@ export default function Keyboard({ state, pulling, onLetter, onBackspace, onSubm
             boxShadow: full ? '0 0 24px var(--glow-accent)' : undefined,
           }}
         >
-          Echo
+          Send Echo
         </button>
       </div>
       {pulling !== null && (
