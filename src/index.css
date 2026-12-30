@@ -1,0 +1,94 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root,
+[data-theme='dark'] {
+  --bg: #020509;
+  --bg-elevated: #050a0f;
+  --surface: rgba(255, 255, 255, 0.04);
+  --surface-strong: rgba(255, 255, 255, 0.07);
+  --border: rgba(255, 255, 255, 0.12);
+  --border-strong: rgba(255, 255, 255, 0.25);
+  --text: #f4f7fa;
+  --text-dim: rgba(244, 247, 250, 0.55);
+  --text-faint: rgba(244, 247, 250, 0.35);
+  --accent: #22d3ee;
+  --accent-soft: rgba(34, 211, 238, 0.14);
+  --accent-border: rgba(34, 211, 238, 0.55);
+  --amber: #fbbf24;
+  --amber-soft: rgba(251, 191, 36, 0.14);
+  --emerald: #34d399;
+  --emerald-soft: rgba(52, 211, 153, 0.14);
+  --emerald-border: rgba(52, 211, 153, 0.6);
+  --danger: #f87171;
+  --glow-accent: rgba(34, 211, 238, 0.4);
+  --glow-emerald: rgba(52, 211, 153, 0.45);
+  --glow-amber: rgba(251, 191, 36, 0.4);
+  --silhouette: rgba(56, 189, 248, 0.5);
+}
+
+[data-theme='light'] {
+  --bg: #f2f5f8;
+  --bg-elevated: #ffffff;
+  --surface: rgba(10, 30, 45, 0.05);
+  --surface-strong: rgba(10, 30, 45, 0.09);
+  --border: rgba(10, 30, 45, 0.16);
+  --border-strong: rgba(10, 30, 45, 0.35);
+  --text: #10222e;
+  --text-dim: rgba(16, 34, 46, 0.62);
+  --text-faint: rgba(16, 34, 46, 0.4);
+  --accent: #0891b2;
+  --accent-soft: rgba(8, 145, 178, 0.12);
+  --accent-border: rgba(8, 145, 178, 0.55);
+  --amber: #b45309;
+  --amber-soft: rgba(180, 83, 9, 0.12);
+  --emerald: #047857;
+  --emerald-soft: rgba(4, 120, 87, 0.12);
+  --emerald-border: rgba(4, 120, 87, 0.55);
+  --danger: #b91c1c;
+  --glow-accent: rgba(8, 145, 178, 0.3);
+  --glow-emerald: rgba(4, 120, 87, 0.35);
+  --glow-amber: rgba(180, 83, 9, 0.3);
+  --silhouette: rgba(8, 145, 178, 0.4);
+}
+
+body {
+  background: var(--bg);
+  color: var(--text);
+  font-family: 'Outfit', system-ui, sans-serif;
+  transition: background 0.4s ease, color 0.4s ease;
+}
+
+h1,
+h2,
+.font-display {
+  font-family: 'Bricolage Grotesque', 'Outfit', system-ui, sans-serif;
+}
+
+
+@keyframes sonar-ping {
+  0% {
+    transform: scale(1);
+    opacity: 0.7;
+  }
+  100% {
+    transform: scale(2.4);
+    opacity: 0;
+  }
+}
+
+@keyframes rise-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.rise-in {
+  animation: rise-in 0.3s ease both;
+}
