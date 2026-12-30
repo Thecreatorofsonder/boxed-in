@@ -20,9 +20,20 @@ import {
 import { fetchStats, saveResult, type StatsRow } from '@/lib/supabase';
 import { useTheme } from '@/lib/theme';
 import { sfx, setMuted } from '@/lib/sound';
+import { THREE_LETTER_SET } from '@/game/words';
 import { cn } from '@/lib/utils';
 
-const TUTORIAL_KEY = 'boxedin-tutorial-done';
+const GUIDE_KEY = 'boxedin-guide-rounds';
+const GUIDE_ROUNDS = 3;
+
+function previousGuideRounds() {
+  try {
+    const count = Number(localStorage.getItem(GUIDE_KEY));
+    return Number.isInteger(count) && count >= 0 ? Math.min(count, GUIDE_ROUNDS) : 0;
+  } catch {
+    return 0;
+  }
+}
 type Overlay = null | 'help' | 'difficulty';
 
 function today(): string {
@@ -34,9 +45,19 @@ export default function App() {
   const [state, dispatch] = useReducer(reducer, difficulty, initGame);
   const [stats, setStats] = useState<StatsRow | null>(null);
   const [overlay, setOverlay] = useState<Overlay>(null);
-  const [tutorialOpen, setTutorialOpen] = useState(
-    () => typeof localStorage !== 'undefined' && !localStorage.getItem(TUTORIAL_KEY)
-  );
+  const [tutorialOpen, setTutorialOpen] = useState(false);
+  const [guideRound, setGuideRound] = useState(() => previousGuideRounds() + 1);
+  const [guideDismissed, setGuideDismissed] = useState(false);
+  const [rejectedGuess, setRejectedGuess] = useState('');
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(GUIDE_KEY, String(Math.min(guideRound, GUIDE_ROUNDS)));
+    } catch {
+      // The guide still works for the current visit.
+    }
+  }, [guideRound]);
+
   const [soundOn, setSoundOn] = useState(true);
   const [theme, toggleTheme] = useTheme();
 
@@ -77,27 +98,42 @@ export default function App() {
 
   const newGame = (d: Difficulty = difficulty) => {
     setDifficulty(d);
+    setGuideRound(round => Math.min(round + 1, GUIDE_ROUNDS + 1));
+    setGuideDismissed(false);
+    setRejectedGuess('');
     setSavedPhase('playing');
     dispatch({ type: 'NEW_GAME', difficulty: d });
     setOverlay(null);
   };
 
+  const submitGuess = useCallback(() => {
+    if (state.draft.length !== 3) return;
+    if (!THREE_LETTER_SET.has(state.draft)) {
+      setRejectedGuess(state.draft);
+      return;
+    }
+    setRejectedGuess('');
+    sfx.submit();
+    dispatch({ type: 'SUBMIT' });
+  }, [state.draft]);
+
   // Physical keyboard.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (state.finalSolveOpen || state.phase !== 'playing') return;
+      if (state.finalSolveOpen || state.phase !== 'playing' || tutorialOpen || overlay) return;
+      if (e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey) return;
       if (e.key === 'Enter') {
-        sfx.submit();
-        dispatch({ type: 'SUBMIT' });
+        if (!(e.target instanceof HTMLButtonElement)) submitGuess();
       } else if (e.key === 'Backspace') dispatch({ type: 'BACKSPACE' });
       else if (/^[a-zA-Z]$/.test(e.key)) {
+        if (e.target instanceof HTMLButtonElement) e.target.blur();
         sfx.keyTap();
         dispatch({ type: 'TYPE', letter: e.key });
       }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [state.finalSolveOpen, state.phase]);
+  }, [state.finalSolveOpen, state.phase, tutorialOpen, overlay, submitGuess]);
 
   const lastGuess = state.guesses[0];
   useEffect(() => {
@@ -189,15 +225,40 @@ export default function App() {
             {Array.from({ length: state.maxTurns }).map((_, i) => (
               <span
                 key={i}
-                className="h-3 w-1.5 rounded-sm transition-all"
+                className="hidden h-3 w-1.5 rounded-sm transition-all sm:inline-block"
                 style={{ background: i < state.turnsLeft ? 'var(--accent)' : 'var(--surface-strong)' }}
               />
             ))}
             <span className="ml-1 text-xs font-bold" style={{ color: 'var(--text-dim)' }}>
-              {state.turnsLeft}
+              {state.turnsLeft} left
             </span>
           </div>
         </div>
+
+        {guideRound <= GUIDE_ROUNDS && !guideDismissed && state.phase === 'playing' && (
+          <aside
+            aria-label="In-game tutorial"
+            className="mb-3 rounded-r-lg border-l-2 px-3 py-2"
+            style={{ borderColor: 'var(--amber)', background: 'var(--surface)' }}
+          >
+            <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+              <h2 className="text-sm font-bold">Quick guide · Game {guideRound} of {GUIDE_ROUNDS}</h2>
+              <div className="flex gap-3 text-xs font-semibold" style={{ color: 'var(--text-dim)' }}>
+                <button type="button" className="py-1 underline" onClick={() => setGuideDismissed(true)}>Dismiss</button>
+                <button type="button" className="py-1 underline" onClick={() => setGuideRound(GUIDE_ROUNDS + 1)}>Skip all tips</button>
+              </div>
+            </div>
+            <p className="mt-1 text-sm" aria-live="polite" style={{ color: 'var(--text-dim)' }}>
+              {!lastGuess
+                ? 'Find the hidden six-letter word. Pick a half, type a real three-letter word, then press Send Echo.'
+                : state.guesses.length === 1
+                  ? 'Echo scores vowel and ending-sound similarity out of 5. Shadows show letter shapes. ▲ means later in the alphabet and ▼ means earlier.'
+                  : state.guesses.every(guess => guess.side === lastGuess.side)
+                    ? 'Try the other half for more clues. Exact matches can save letters in the Vault. Tap a saved letter, then press a letter key to place it.'
+                    : 'Ready to name the whole word? Choose Final Solve. An incorrect answer costs one turn.'}
+            </p>
+          </aside>
+        )}
 
         {/* Board */}
         <div className="flex gap-3">
@@ -238,7 +299,7 @@ export default function App() {
         </div>
 
         {/* Vault + final solve */}
-        <div className="mt-4 flex items-center justify-between gap-3">
+        <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
           <Vault state={state} onPull={(i) => {
             sfx.vaultPull();
             dispatch({ type: 'PULL_VAULT', index: i });
@@ -254,6 +315,13 @@ export default function App() {
         </div>
 
         <div className="mt-auto pt-5">
+          <p className="mb-2 text-center text-xs" style={{ color: 'var(--text-dim)' }}>
+            Guessing the <strong>{state.activeSide} half</strong> · {state.draft.length}/3 letters
+            {' · '}Used keys disappear{cfg.freeVowels ? ', except vowels' : ''}
+          </p>
+          <p role="status" className="mb-2 text-center text-sm" style={{ color: 'var(--amber)' }}>
+            {rejectedGuess && rejectedGuess === state.draft && 'That guess is outside the word list. Use Backspace to try another three-letter word.'}
+          </p>
           <Keyboard
             state={state}
             pulling={state.vaultPull}
@@ -262,10 +330,7 @@ export default function App() {
               dispatch({ type: 'TYPE', letter: l });
             }}
             onBackspace={() => dispatch({ type: 'BACKSPACE' })}
-            onSubmit={() => {
-              sfx.submit();
-              dispatch({ type: 'SUBMIT' });
-            }}
+            onSubmit={submitGuess}
           />
         </div>
       </div>
@@ -288,13 +353,7 @@ export default function App() {
         <ResultOverlay state={state} answer={state.answer} onNewGame={() => newGame()} />
       )}
 
-      <Tutorial
-        open={tutorialOpen}
-        onClose={() => {
-          setTutorialOpen(false);
-          localStorage.setItem(TUTORIAL_KEY, '1');
-        }}
-      />
+      {tutorialOpen && <Tutorial open onClose={() => setTutorialOpen(false)} />}
 
       <HelpModal open={overlay === 'help'} onClose={() => setOverlay(null)} />
 

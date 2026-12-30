@@ -35,8 +35,9 @@ export default function BoardHalf({ state, side, isActive, onPick }: Props) {
     <button
       type="button"
       onClick={onPick}
+      aria-pressed={isActive}
       className={cn(
-        'relative flex-1 rounded-2xl border p-3.5 text-left transition-all duration-300',
+        'relative min-w-0 flex-1 rounded-2xl border p-2 sm:p-3.5 text-left transition-all duration-300',
         isActive ? 'shadow-lg' : 'hover:-translate-y-0.5'
       )}
       style={{
@@ -50,7 +51,7 @@ export default function BoardHalf({ state, side, isActive, onPick }: Props) {
           className="text-[10px] font-bold uppercase tracking-[0.25em]"
           style={{ color: isActive ? 'var(--accent)' : 'var(--text-faint)' }}
         >
-          {side} half
+          {side} half{isActive && ' · active'}
         </span>
         {half.lit && (
           <span
