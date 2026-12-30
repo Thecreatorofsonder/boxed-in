@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useReducer, useState } from 'react';
-import { Lightbulb, Shuffle, Target, HelpCircle, RotateCcw, Volume2, VolumeX, Sun, Moon, Layers, GraduationCap } from 'lucide-react';
+import { Lightbulb, Shuffle, Target, HelpCircle, RotateCcw, Volume2, VolumeX, Sun, Moon, Layers, CalendarDays, BookOpen } from 'lucide-react';
 import Logo from '@/components/Logo';
 import BoardHalf from '@/components/BoardHalf';
 import Keyboard from '@/components/Keyboard';
@@ -20,7 +20,7 @@ import {
 import { fetchStats, saveResult, type StatsRow } from '@/lib/supabase';
 import { useTheme } from '@/lib/theme';
 import { sfx, setMuted } from '@/lib/sound';
-import { THREE_LETTER_SET } from '@/game/words';
+import { NORMALIZED_ANSWERS, THREE_LETTER_SET } from '@/game/words';
 import { cn } from '@/lib/utils';
 
 const GUIDE_KEY = 'boxedin-guide-rounds';
@@ -40,9 +40,39 @@ function today(): string {
   return new Date().toISOString().slice(0, 10);
 }
 
+// Shuffle once so the daily rotation visits every answer before repeating.
+const dailyWords = [...NORMALIZED_ANSWERS];
+let dailySeed = 20835;
+for (let i = dailyWords.length - 1; i > 0; i--) {
+  dailySeed = (Math.imul(dailySeed, 1664525) + 1013904223) >>> 0;
+  const j = dailySeed % (i + 1);
+  [dailyWords[i], dailyWords[j]] = [dailyWords[j], dailyWords[i]];
+}
+
+function dailyAnswer(date: string) {
+  return dailyWords[Math.floor(Date.parse(date) / 86_400_000) % dailyWords.length];
+}
+
 export default function App() {
-  const [difficulty, setDifficulty] = useState<Difficulty>('medium');
-  const [state, dispatch] = useReducer(reducer, difficulty, initGame);
+  const [page, setPage] = useState<'home' | 'practice' | 'daily'>('home');
+  const [dailyDate, setDailyDate] = useState(today);
+  const [practice, dispatchPractice] = useReducer(reducer, 'medium' as Difficulty, initGame);
+  const [daily, dispatchDaily] = useReducer(reducer, dailyDate, date => initGame('medium', dailyAnswer(date)));
+  const isDaily = page === 'daily';
+  const state = isDaily ? daily : practice;
+  const dispatch = isDaily ? dispatchDaily : dispatchPractice;
+  const difficulty = state.difficulty;
+  const [quitOpen, setQuitOpen] = useState(false);
+
+  function openDaily() {
+    const date = today();
+    if (date !== dailyDate) {
+      setDailyDate(date);
+      dispatchDaily({ type: 'NEW_GAME', difficulty: 'medium', dailyAnswer: dailyAnswer(date) });
+    }
+    setRejectedGuess('');
+    setPage('daily');
+  }
   const [stats, setStats] = useState<StatsRow | null>(null);
   const [overlay, setOverlay] = useState<Overlay>(null);
   const [tutorialOpen, setTutorialOpen] = useState(false);
@@ -51,12 +81,13 @@ export default function App() {
   const [rejectedGuess, setRejectedGuess] = useState('');
 
   useEffect(() => {
+    if (page === 'home') return;
     try {
       localStorage.setItem(GUIDE_KEY, String(Math.min(guideRound, GUIDE_ROUNDS)));
     } catch {
       // The guide still works for the current visit.
     }
-  }, [guideRound]);
+  }, [guideRound, page]);
 
   const [soundOn, setSoundOn] = useState(true);
   const [theme, toggleTheme] = useTheme();
@@ -81,28 +112,28 @@ export default function App() {
 
   const [savedPhase, setSavedPhase] = useState<string>('playing');
   useEffect(() => {
-    if (state.phase !== 'playing' && savedPhase === 'playing') {
-      setSavedPhase(state.phase);
-      if (state.phase === 'won') sfx.win();
+    if (practice.phase !== 'playing' && savedPhase === 'playing') {
+      setSavedPhase(practice.phase);
+      if (practice.phase === 'won') sfx.win();
       else sfx.lose();
+      if (practice.phase === 'quit') return;
       saveResult({
         puzzle_date: today(),
-        mode: state.difficulty,
-        outcome: state.phase,
-        turns_used: state.maxTurns - state.turnsLeft,
-        score: state.phase === 'won' ? state.echoPulses : 0,
-        answer: state.answer,
+        mode: practice.difficulty,
+        outcome: practice.phase,
+        turns_used: practice.maxTurns - practice.turnsLeft,
+        score: practice.phase === 'won' ? practice.echoPulses : 0,
+        answer: practice.answer,
       }).then(refreshStats);
     }
-  }, [state.phase, state.difficulty, state.answer, state.echoPulses, state.maxTurns, state.turnsLeft, savedPhase, refreshStats]);
+  }, [practice.phase, practice.difficulty, practice.answer, practice.echoPulses, practice.maxTurns, practice.turnsLeft, savedPhase, refreshStats]);
 
   const newGame = (d: Difficulty = difficulty) => {
-    setDifficulty(d);
     setGuideRound(round => Math.min(round + 1, GUIDE_ROUNDS + 1));
     setGuideDismissed(false);
     setRejectedGuess('');
     setSavedPhase('playing');
-    dispatch({ type: 'NEW_GAME', difficulty: d });
+    dispatchPractice({ type: 'NEW_GAME', difficulty: d });
     setOverlay(null);
   };
 
@@ -115,12 +146,12 @@ export default function App() {
     setRejectedGuess('');
     sfx.submit();
     dispatch({ type: 'SUBMIT' });
-  }, [state.draft]);
+  }, [dispatch, state.draft]);
 
   // Physical keyboard.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (state.finalSolveOpen || state.phase !== 'playing' || tutorialOpen || overlay) return;
+      if (page === 'home' || quitOpen || state.finalSolveOpen || state.phase !== 'playing' || tutorialOpen || overlay) return;
       if (e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey) return;
       if (e.key === 'Enter') {
         if (!(e.target instanceof HTMLButtonElement)) submitGuess();
@@ -133,7 +164,7 @@ export default function App() {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [state.finalSolveOpen, state.phase, tutorialOpen, overlay, submitGuess]);
+  }, [page, quitOpen, dispatch, state.finalSolveOpen, state.phase, tutorialOpen, overlay, submitGuess]);
 
   const lastGuess = state.guesses[0];
   useEffect(() => {
@@ -184,28 +215,60 @@ export default function App() {
             <button type="button" className={iconBtn} style={iconBtnStyle} onClick={() => setSoundOn(!soundOn)} aria-label="Toggle sound">
               {soundOn ? <Volume2 size={18} /> : <VolumeX size={18} />}
             </button>
-            <button type="button" className={iconBtn} style={iconBtnStyle} onClick={() => setOverlay('difficulty')} aria-label="Difficulty">
-              <Layers size={18} />
-            </button>
-            <button type="button" className={iconBtn} style={iconBtnStyle} onClick={() => setTutorialOpen(true)} aria-label="Tutorial">
-              <GraduationCap size={19} />
-            </button>
-            <button type="button" className={iconBtn} style={iconBtnStyle} onClick={() => setOverlay('help')} aria-label="Legend">
-              <HelpCircle size={18} />
-            </button>
-            <button type="button" className={iconBtn} style={iconBtnStyle} onClick={() => newGame()} aria-label="Restart">
-              <RotateCcw size={17} />
-            </button>
+            {page !== 'home' && <>
+              {!isDaily && <button type="button" className={iconBtn} style={iconBtnStyle} onClick={() => setOverlay('difficulty')} aria-label="Difficulty">
+                <Layers size={18} />
+              </button>}
+              <button type="button" className={iconBtn} style={iconBtnStyle} onClick={() => setOverlay('help')} aria-label="Legend">
+                <HelpCircle size={18} />
+              </button>
+              {!isDaily && <button type="button" className={iconBtn} style={iconBtnStyle} onClick={() => newGame()} aria-label="Restart">
+                <RotateCcw size={17} />
+              </button>}
+            </>}
           </div>
         </header>
 
+        <nav aria-label="Main navigation" className="game-nav">
+          <button aria-current={page === 'home' ? 'page' : undefined} onClick={() => { setRejectedGuess(''); setPage('home'); }}>Home</button>
+          <button aria-haspopup="dialog" onClick={() => setTutorialOpen(true)}>Tutorial</button>
+          <button aria-current={isDaily ? 'page' : undefined} onClick={openDaily}>Daily Puzzle</button>
+        </nav>
+
+        {page === 'home' ? (
+          <main className="home-puzzles">
+            <section className="daily-feature">
+              <CalendarDays size={25} aria-hidden="true" />
+              <h2>The Daily Puzzle</h2>
+              <p>One six-letter word, split in two. Use echoes from your guesses to bring both halves to light.</p>
+              <button onClick={openDaily}>{dailyDate === today() && daily.phase !== 'playing' ? 'View daily recap' : 'Play daily puzzle'}</button>
+              <small>A new word every day at midnight UTC</small>
+            </section>
+            <div className="home-options">
+              <section>
+                <h2>Practice</h2>
+                <p>Play a random board at your own pace.</p>
+                <button onClick={() => setPage('practice')}>Play practice</button>
+              </section>
+              <section>
+                <h2><BookOpen size={18} aria-hidden="true" /> How to play</h2>
+                <p>Learn how echoes, silhouettes, and the vault help you solve.</p>
+                <button onClick={() => setTutorialOpen(true)}>Open tutorial</button>
+              </section>
+            </div>
+          </main>
+        ) : <>
+          <div className="mb-3 flex items-center justify-between gap-3">
+            <h2 className="text-sm font-bold">{isDaily ? `Daily Puzzle · ${dailyDate}` : 'Practice'}</h2>
+            <button className="rounded-lg border px-3 py-1.5 text-xs font-bold" style={{ borderColor: 'var(--border)', color: 'var(--text-dim)' }} onClick={() => setQuitOpen(true)}>Quit</button>
+          </div>
         {/* Status strip */}
         <div className="mb-3 flex items-center justify-between rounded-xl border px-3 py-2" style={{ borderColor: 'var(--border)', background: 'var(--surface)' }}>
           <div className="flex items-center gap-3">
             <span
               className="cursor-pointer rounded-full px-2.5 py-1 text-[10px] font-black uppercase tracking-widest transition hover:opacity-80"
               style={{ background: 'var(--accent-soft)', color: 'var(--accent)' }}
-              onClick={() => setOverlay('difficulty')}
+              onClick={isDaily ? undefined : () => setOverlay('difficulty')}
             >
               {cfg.label}
             </span>
@@ -333,7 +396,21 @@ export default function App() {
             onSubmit={submitGuess}
           />
         </div>
+        </>}
       </div>
+
+      {quitOpen && (
+        <div className="fixed inset-0 z-50 grid place-items-center bg-black/85 p-4">
+          <section role="alertdialog" aria-modal="true" aria-labelledby="quit-title" className="w-full max-w-sm rounded-xl border p-6" style={{ background: 'var(--bg-elevated)', borderColor: 'var(--border)' }}>
+            <h2 id="quit-title" className="text-xl font-bold">Quit this puzzle?</h2>
+            <p className="my-3 text-sm">This ends the round and reveals the word and your gameplay recap.</p>
+            <div className="flex flex-wrap gap-3">
+              <button autoFocus className="rounded-lg border px-3 py-2 text-sm" onClick={() => setQuitOpen(false)}>Keep playing</button>
+              <button className="rounded-lg px-3 py-2 text-sm font-bold text-black" style={{ background: 'var(--accent)' }} onClick={() => { setQuitOpen(false); dispatch({ type: 'QUIT' }); }}>Reveal word</button>
+            </div>
+          </section>
+        </div>
+      )}
 
       {/* Overlays */}
       {state.finalSolveOpen && state.phase === 'playing' && (
@@ -349,8 +426,8 @@ export default function App() {
         />
       )}
 
-      {state.phase !== 'playing' && (
-        <ResultOverlay state={state} answer={state.answer} onNewGame={() => newGame()} />
+      {page !== 'home' && state.phase !== 'playing' && (
+        <ResultOverlay state={state} isDaily={isDaily} onHome={() => { if (!isDaily) newGame(); setPage('home'); }} onNewGame={() => newGame()} />
       )}
 
       {tutorialOpen && <Tutorial open onClose={() => setTutorialOpen(false)} />}

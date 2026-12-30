@@ -109,7 +109,7 @@ export interface VaultSlot {
   letter: string | null;
 }
 
-export type Phase = 'playing' | 'won' | 'lost';
+export type Phase = 'playing' | 'won' | 'lost' | 'quit';
 
 export interface GameState {
   difficulty: Difficulty;
@@ -131,6 +131,7 @@ export interface GameState {
   finalSolve: string;
   finalSolveOpen: boolean;
   echoPulses: number;
+  solveAttempts: number;
   nextId: number;
 }
 
@@ -184,9 +185,9 @@ function freshHalf(): HalfState {
   return { lit: false, halfLit: false, silhouette: [], radar: [null, null, null] };
 }
 
-export function initGame(difficulty: Difficulty = 'medium'): GameState {
+export function initGame(difficulty: Difficulty = 'medium', dailyAnswer?: string): GameState {
   const cfg = DIFFICULTIES[difficulty];
-  const { answer, swap } = dealWord(difficulty);
+  const { answer, swap } = dailyAnswer ? { answer: dailyAnswer, swap: false } : dealWord(difficulty);
   const available: Record<string, true> = {};
   for (let i = 0; i < 26; i++) available[String.fromCharCode(65 + i)] = true;
 
@@ -230,6 +231,7 @@ export function initGame(difficulty: Difficulty = 'medium'): GameState {
     finalSolve: '',
     finalSolveOpen: false,
     echoPulses: 0,
+    solveAttempts: 0,
     nextId: 1,
   };
 }
@@ -247,7 +249,8 @@ export type Action =
   | { type: 'FINAL_TYPE'; letter: string }
   | { type: 'FINAL_BACKSPACE' }
   | { type: 'FINAL_SUBMIT' }
-  | { type: 'NEW_GAME'; difficulty?: Difficulty };
+  | { type: 'QUIT' }
+  | { type: 'NEW_GAME'; difficulty?: Difficulty; dailyAnswer?: string };
 
 function lightHalf(half: HalfState, target: string, guess: string, echo: number): HalfState {
   const silhouette = half.silhouette.length
@@ -272,12 +275,15 @@ function lightHalf(half: HalfState, target: string, guess: string, echo: number)
 }
 
 export function reducer(state: GameState, action: Action): GameState {
-  if (action.type === 'NEW_GAME') return initGame(action.difficulty ?? state.difficulty);
+  if (action.type === 'NEW_GAME') return initGame(action.difficulty ?? state.difficulty, action.dailyAnswer);
   if (state.phase !== 'playing') return state;
 
   const cfg = DIFFICULTIES[state.difficulty];
 
   switch (action.type) {
+    case 'QUIT':
+      return { ...state, phase: 'quit', finalSolveOpen: false };
+
     case 'SET_SIDE':
       return { ...state, activeSide: action.side, draft: '', vaultPull: null };
 
@@ -452,6 +458,7 @@ export function reducer(state: GameState, action: Action): GameState {
       const turnsLeft = win ? state.turnsLeft : state.turnsLeft - 1;
       return {
         ...state,
+        solveAttempts: state.solveAttempts + 1,
         phase: win ? 'won' : turnsLeft <= 0 ? 'lost' : 'playing',
         finalSolveOpen: false,
         turnsLeft,
