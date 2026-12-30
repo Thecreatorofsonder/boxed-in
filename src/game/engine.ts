@@ -103,6 +103,7 @@ export interface GuessRecord {
   tail: number;
   exact: number;
   refunded: boolean;
+  orientation?: boolean;
 }
 
 export interface VaultSlot {
@@ -365,6 +366,7 @@ export function reducer(state: GameState, action: Action): GameState {
         tail,
         exact,
         refunded,
+        orientation: state.orientation,
       };
 
       return {

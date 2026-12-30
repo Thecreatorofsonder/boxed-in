@@ -5,10 +5,11 @@ interface Props {
   state: GameState;
   isDaily: boolean;
   onHome: () => void;
+  onReview: () => void;
   onNewGame: () => void;
 }
 
-export default function ResultOverlay({ state, isDaily, onHome, onNewGame }: Props) {
+export default function ResultOverlay({ state, isDaily, onHome, onNewGame, onReview }: Props) {
   const [analysis, setAnalysis] = useState('');
   const [requestState, setRequestState] = useState<'idle' | 'loading' | 'error'>('idle');
   const won = state.phase === 'won';
@@ -130,6 +131,9 @@ export default function ResultOverlay({ state, isDaily, onHome, onNewGame }: Pro
           )}
         </section>
 
+        <button type="button" onClick={onReview} className="mb-2 h-12 w-full rounded-xl border text-sm font-bold" style={{ borderColor: 'var(--accent)', color: 'var(--accent)' }}>
+          Open BoxBot round review
+        </button>
         {!isDaily && (
           <button type="button" onClick={onNewGame} className="mb-2 h-12 w-full rounded-xl text-sm font-bold text-black" style={{ background: 'var(--accent)' }}>
             Next Puzzle
