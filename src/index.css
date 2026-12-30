@@ -92,3 +92,15 @@ h2,
 .rise-in {
   animation: rise-in 0.3s ease both;
 }
+
+.masthead {
+  border-bottom: 1px solid var(--border-strong);
+}
+
+.masthead-title {
+  font-family: 'DM Serif Text', Georgia, serif;
+  font-size: clamp(1.75rem, 5vw, 2.375rem);
+  font-weight: 400;
+  line-height: 1.1;
+  letter-spacing: -0.035em;
+}

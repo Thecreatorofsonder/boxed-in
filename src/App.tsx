@@ -136,17 +136,10 @@ export default function App() {
 
       <div className="relative mx-auto flex min-h-screen max-w-2xl flex-col px-4 pb-8 pt-4">
         {/* Header */}
-        <header className="mb-3 flex items-center justify-between">
+        <header className="masthead mb-3 flex flex-wrap items-center justify-between gap-x-3 gap-y-1 pb-2">
           <div className="flex items-center gap-2.5">
-            <Logo size={30} className="shrink-0" style={{ color: 'var(--accent)' }} />
-            <div>
-              <h1 className="text-lg font-black leading-none tracking-[0.3em]" style={{ color: 'var(--text)' }}>
-                BOXED IN
-              </h1>
-              <span className="text-[9px] font-bold uppercase tracking-[0.3em]" style={{ color: 'var(--text-faint)' }}>
-                echoes in the dark
-              </span>
-            </div>
+            <Logo size={36} className="shrink-0" />
+            <h1 className="masthead-title whitespace-nowrap">Boxed In</h1>
           </div>
           <div className="flex items-center gap-1">
             <button type="button" className={iconBtn} style={iconBtnStyle} onClick={toggleTheme} aria-label="Toggle light mode">

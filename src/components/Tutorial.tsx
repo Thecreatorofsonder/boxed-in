@@ -147,7 +147,7 @@ export default function Tutorial({ open, onClose }: Props) {
       >
         <div className="mb-5 flex items-center justify-between">
           <div className="flex items-center gap-2">
-            <Logo size={20} style={{ color: 'var(--accent)' }} />
+            <Logo size={20} />
             <span
               className="text-[10px] font-black uppercase tracking-[0.3em]"
               style={{ color: 'var(--text-faint)' }}
