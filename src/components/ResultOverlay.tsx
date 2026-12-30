@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import type { GameState } from '@/game/engine';
 
 interface Props {
@@ -8,6 +9,8 @@ interface Props {
 }
 
 export default function ResultOverlay({ state, isDaily, onHome, onNewGame }: Props) {
+  const [analysis, setAnalysis] = useState('');
+  const [requestState, setRequestState] = useState<'idle' | 'loading' | 'error'>('idle');
   const won = state.phase === 'won';
   const guesses = [...state.guesses].reverse();
   const best = guesses.reduce<(typeof guesses)[number] | undefined>(
@@ -20,6 +23,38 @@ export default function ResultOverlay({ state, isDaily, onHome, onNewGame }: Pro
     : guesses.some(guess => guess.echo >= 3)
       ? 'After a strong echo, use the radar arrows to narrow each slot alphabetically.'
       : 'Try a different vowel sound when a half gives you a weak echo.';
+
+  const litSides = new Set(guesses.filter(guess => guess.echo >= 3).map(guess => guess.side)).size;
+  const skill = litSides
+    ? `Your guesses earned radar clues on ${litSides === 2 ? 'both halves' : 'one half'}.`
+    : guesses.length ? 'Your half guesses stayed below the threshold for radar clues.'
+      : 'There are no half guesses to assess.';
+  const luck = won && litSides === 0
+    ? 'You solved without earning radar clues. The guess history can’t show how much luck helped.'
+    : 'The guess history alone can’t tell how much luck affected this round.';
+
+  async function getAnalysis() {
+    setRequestState('loading');
+    try {
+      const round = `${state.phase} ${state.answer} ${state.swap ? 'swapped' : 'normal'} ${state.difficulty} ${state.maxTurns - state.turnsLeft}/${state.maxTurns} ${state.solveAttempts}`;
+      const moves = guesses.map(guess =>
+        `${guess.side} ${guess.word} ${guess.echo} ${guess.exact} ${guess.refunded ? 'refunded' : 'spent'}`,
+      );
+      const response = await fetch('/api/boxbot', {
+        method: 'POST',
+        headers: { 'Content-Type': 'text/plain' },
+        body: [round, ...moves].join('\n'),
+        signal: AbortSignal.timeout(15_000),
+      });
+      if (!response.ok) throw new Error('Analysis unavailable');
+      const result = await response.json();
+      if (typeof result.analysis !== 'string' || !result.analysis.trim()) throw new Error('Empty analysis');
+      setAnalysis(result.analysis);
+      setRequestState('idle');
+    } catch {
+      setRequestState('error');
+    }
+  }
 
   return (
     <div role="dialog" aria-modal="true" aria-labelledby="result-title" className="fixed inset-0 z-50 flex items-center justify-center bg-black/85 p-4 backdrop-blur">
@@ -57,8 +92,8 @@ export default function ResultOverlay({ state, isDaily, onHome, onNewGame }: Pro
           ))}
         </div>
 
-        <section className="mb-5 space-y-3 text-left text-sm" aria-label="Gameplay recap">
-          <h3 className="text-base font-bold">Gameplay recap</h3>
+        <section className="mb-5 space-y-3 text-left text-sm" aria-labelledby="boxbot-title">
+          <h3 id="boxbot-title" className="font-serif text-2xl font-bold">BoxBot</h3>
           <p style={{ color: 'var(--text-dim)' }}>
             {state.maxTurns - state.turnsLeft} of {state.maxTurns} turns used · {guesses.length} half {guesses.length === 1 ? 'guess' : 'guesses'} · {state.solveAttempts} full-word {state.solveAttempts === 1 ? 'attempt' : 'attempts'}
           </p>
@@ -78,7 +113,21 @@ export default function ResultOverlay({ state, isDaily, onHome, onNewGame }: Pro
               </ol>
             </details>
           )}
-          <p style={{ color: 'var(--text-dim)' }}><strong>Try next time.</strong> {tip}</p>
+          <div className="space-y-2 border-t pt-3" style={{ borderColor: 'var(--border)' }}>
+            <p><strong>Skill.</strong> {skill}</p>
+            <p><strong>Luck.</strong> {luck}</p>
+            <p><strong>Try next time.</strong> {tip}</p>
+          </div>
+          <div aria-live="polite" className="space-y-2">
+            {analysis && <p className="rounded-lg p-3" style={{ background: 'var(--accent-soft)' }}>{analysis}</p>}
+            {requestState === 'loading' && <p>BoxBot is reviewing your guesses…</p>}
+            {requestState === 'error' && <p>Personalized analysis is temporarily unavailable.</p>}
+          </div>
+          {!analysis && requestState !== 'loading' && (guesses.length > 0 || state.solveAttempts > 0) && (
+            <button type="button" onClick={getAnalysis} className="min-h-10 font-semibold underline underline-offset-4" style={{ color: 'var(--accent)' }}>
+              {requestState === 'error' ? 'Retry analysis' : 'Get personalized analysis'}
+            </button>
+          )}
         </section>
 
         {!isDaily && (
