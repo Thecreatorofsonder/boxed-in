@@ -2,16 +2,29 @@ import type { GameState } from '@/game/engine';
 
 interface Props {
   state: GameState;
-  answer: string;
+  isDaily: boolean;
+  onHome: () => void;
   onNewGame: () => void;
 }
 
-export default function ResultOverlay({ state, answer, onNewGame }: Props) {
+export default function ResultOverlay({ state, isDaily, onHome, onNewGame }: Props) {
   const won = state.phase === 'won';
+  const guesses = [...state.guesses].reverse();
+  const best = guesses.reduce<(typeof guesses)[number] | undefined>(
+    (current, guess) => !current || guess.echo > current.echo || (guess.echo === current.echo && guess.exact > current.exact) ? guess : current,
+    undefined,
+  );
+  const sidesTried = new Set(guesses.map(guess => guess.side)).size;
+  const tip = sidesTried < 2
+    ? 'Try a guess on each half to gather clues for the whole word.'
+    : guesses.some(guess => guess.echo >= 3)
+      ? 'After a strong echo, use the radar arrows to narrow each slot alphabetically.'
+      : 'Try a different vowel sound when a half gives you a weak echo.';
+
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/85 p-4 backdrop-blur">
+    <div role="dialog" aria-modal="true" aria-labelledby="result-title" className="fixed inset-0 z-50 flex items-center justify-center bg-black/85 p-4 backdrop-blur">
       <div
-        className="w-full max-w-sm rounded-2xl border p-8 text-center"
+        className="max-h-[90dvh] w-full max-w-md overflow-y-auto rounded-2xl border p-5 sm:p-8 text-center"
         style={{
           background: 'var(--bg-elevated)',
           borderColor: won ? 'var(--emerald-border)' : 'var(--danger)',
@@ -21,15 +34,15 @@ export default function ResultOverlay({ state, answer, onNewGame }: Props) {
         <div className="mb-2 text-4xl" style={{ color: won ? 'var(--emerald)' : 'var(--danger)' }}>
           {won ? '◆' : '✕'}
         </div>
-        <h2
+        <h2 id="result-title"
           className="mb-4 text-lg font-black uppercase tracking-[0.3em]"
           style={{ color: won ? 'var(--emerald)' : 'var(--danger)' }}
         >
-          {won ? 'Solved' : 'Blackout'}
+          {won ? 'Solved' : state.phase === 'quit' ? 'Puzzle revealed' : 'Out of turns'}
         </h2>
 
         <div className="mb-6 flex justify-center gap-1.5">
-          {answer.split('').map((letter, i) => (
+          {state.answer.split('').map((letter, i) => (
             <div
               key={i}
               className="flex h-14 w-11 items-center justify-center rounded-xl text-2xl font-black"
@@ -44,24 +57,37 @@ export default function ResultOverlay({ state, answer, onNewGame }: Props) {
           ))}
         </div>
 
-        <p className="mb-6 text-sm" style={{ color: 'var(--text-dim)' }}>
-          {won ? (
-            <>
-              Solved in {state.maxTurns - state.turnsLeft} of {state.maxTurns} turns ·{' '}
-              <span style={{ color: 'var(--amber)' }}>{state.echoPulses} light</span>
-            </>
-          ) : (
-            <>You ran out of turns. The word stays in the dark.</>
+        <section className="mb-5 space-y-3 text-left text-sm" aria-label="Gameplay recap">
+          <h3 className="text-base font-bold">Gameplay recap</h3>
+          <p style={{ color: 'var(--text-dim)' }}>
+            {state.maxTurns - state.turnsLeft} of {state.maxTurns} turns used · {guesses.length} half {guesses.length === 1 ? 'guess' : 'guesses'} · {state.solveAttempts} full-word {state.solveAttempts === 1 ? 'attempt' : 'attempts'}
+          </p>
+          {best ? (
+            <p><strong>{best.word}</strong> was your strongest echo on the {best.side} half, scoring {best.echo} echo with {best.exact} exact {best.exact === 1 ? 'letter' : 'letters'}.</p>
+          ) : <p>You submitted no half guesses.</p>}
+          {guesses.length > 0 && (
+            <details>
+              <summary className="cursor-pointer font-semibold">Review your guesses</summary>
+              <ol className="mt-2 space-y-1">
+                {guesses.map(guess => (
+                  <li key={guess.id} className="flex justify-between gap-2 border-b py-1" style={{ borderColor: 'var(--border)' }}>
+                    <span className="font-bold">{guess.word} <span className="font-normal">· {guess.side}</span></span>
+                    <span>{guess.echo} echo · {guess.exact} exact</span>
+                  </li>
+                ))}
+              </ol>
+            </details>
           )}
-        </p>
+          <p style={{ color: 'var(--text-dim)' }}><strong>Try next time.</strong> {tip}</p>
+        </section>
 
-        <button
-          type="button"
-          onClick={onNewGame}
-          className="h-12 w-full rounded-xl text-sm font-black uppercase tracking-[0.2em] text-black transition hover:brightness-110"
-          style={{ background: 'var(--accent)' }}
-        >
-          Next Puzzle
+        {!isDaily && (
+          <button type="button" onClick={onNewGame} className="mb-2 h-12 w-full rounded-xl text-sm font-bold text-black" style={{ background: 'var(--accent)' }}>
+            Next Puzzle
+          </button>
+        )}
+        <button autoFocus type="button" onClick={onHome} className="h-12 w-full rounded-xl border text-sm font-bold" style={{ borderColor: 'var(--border)' }}>
+          Back to Home
         </button>
       </div>
     </div>
